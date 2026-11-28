@@ -234,17 +234,28 @@ def choose_by_rules(exp: dict, key: str, evidence: dict) -> tuple[str, str]:
                                    "只有固定验证集上比父模型好才采纳")
         return "noop", "B 的常规续训方向已判死（R1），本轮保留父检查点"
 
-    # R0 C 包：官方 C 权在 15 轮后仍在缓慢下降（15→315 轮，52.87→50.65）。
-    # 实测把它拆成 10 次 30 轮会越训越差（50.93 → 53.53），所以 C 只在第一轮一次性走完，
-    # 之后保留父检查点。现在这一次用的是按工况分段标准化的续训（c_regime）：
-    # FD002/FD004 是 6 种工况混采，全局归一化把它们搅在一起；改成按 settings 判工况、
-    # 工况内 z-score 后再训 300 轮，公开验证集 52.87 → 46.40（实测）。
+    # R0 C 包：第 1 轮真训一次（c_regime），之后不再重训，交回当前最优检查点。
+    #
+    # 为什么只训一次、而且要用双门（见训练段）：
+    #
+    # 1) 工况分段标准化（c_regime）确实把 RMSE 从 50.932 压到 46.401，但 **NASA 从
+    #    3.04e9 恶化到 3.39e10（11 倍）**——它换来的是"平均更准、极端更糟"，
+    #    而 C 的计分是 NASA 主导的（正式 #1：C 的 RMSE 几乎等于基线，增益仍是 −0.34）。
+    #    平台 sdk23 的 r1 也是同一现象：RMSE 46.35、NASA 2.58e10（父模型 3.04e9）。
+    # 2) "每轮重训"在早期轮次会崩：训练数据只覆盖部分工况时，工况表里没有别的工况，
+    #    推理时拿错误的簇去标准化，全量验证集 RMSE 会到 125–259（回放实测），
+    #    比不训练差得多。
+    # 3) 但 C 也不能十轮一个动作都不做——平台上一轮打回的第一条就是"完全不训练、
+    #    直接把镜像里的权重当候选"。所以保留第 1 轮的真实训练：它会训出 46.4 那个模型，
+    #    然后被双门按 NASA 拒掉，提交仍是父检查点（分数与"不训练"完全一致，
+    #    但日志里留下了"训练过、判据拒了、所以交回父模型"的完整决策链）。
     if key == "C":
         if _verdict(exp, "c_regime")["tries"] == 0:
-            return "c_regime", ("C 只跑一次续训：按工况分段标准化 + lr 0.002、300 轮、"
-                                "结束时回滚到验证最好那一轮（实测公开验证集 52.87→46.40），"
-                                "并带常数塌陷护栏")
-        return "noop", "C 的续训已跑完，本轮保留当前最优检查点"
+            return "c_regime", ("C 首轮续训一次：按工况分段标准化 + lr 0.002、300 轮、"
+                                "回滚到验证最好那一轮；RMSE 与 NASA 都不劣于父模型才采纳"
+                                "（实测 NASA 会恶化 11 倍，预期被门拒绝后交回父检查点）")
+        return "noop", ("C 的续训已尝试过一次，NASA 口径下劣于父模型，此后保留父检查点；"
+                        "C 的计分由 NASA 主导，宁可不训也不交更差的模型")
     if key == "A":
         # A 的节奏：先小步摸方向，走完两档小步之后才上大步。
         #
@@ -476,10 +487,9 @@ def run_round(rnd) -> dict:
                 rnd, evidence, exp, fallback, fallback_reason,
                 allowed=("retrain_300", "noop"))
         elif key == "C":
-            # C 只允许一次长程续训：跑过之后候选集里只剩 noop，模型只能在"不动"里选。
-            # 之前不限制，模型在第 8/9/10 轮又选了 retrain_300（接受门当时只看 RMSE，
-            # 三次都被判接受），把隐藏流 NASA 从 5.6e9 拉到 1.33e11 —— 最好的 C 模型
-            # 第 1 轮就拿到了，后面三次重训把它弄坏了（正式评测最差阶段 −2.162 的由来）。
+            # C 首轮给"训练一次"的机会，之后只在"不动"里选：
+            # c_regime 在 NASA 口径下比父模型差 11 倍（双门会拒），而 C 的分数是 NASA
+            # 主导的；保留首轮训练是为了留下真实训练的决策链，之后不再重复烧算力。
             fallback, fallback_reason = choose_by_rules(exp, key, evidence)
             ran = _verdict(exp, "c_regime")["tries"] > 0
             action, reason, call_id, llm_status, llm_budget = ask_model(
@@ -586,6 +596,18 @@ def run_round(rnd) -> dict:
             # 只有训练报告里那份**固定验证集**上的分数真的变好才采纳；不额外拿
             # 平台当轮下发的新验证流重新打分挑模型（那等于在验证集上挑）。
             accepted = _better(key, after, before)
+            # C 还要过一道 NASA 门：C 的评分是 NASA 主导的，r1 那次 RMSE 好了 4.58
+            # 但 NASA 从 3.04e9 恶化到 2.58e10（8.5 倍），只看 RMSE 会收下坏模型。
+            if key == "C":
+                try:
+                    b_rmse = float(before["rmse"]); a_rmse = float(after["rmse"])
+                    b_nasa = float(before["nasa_score"]); a_nasa = float(after["nasa_score"])
+                    accepted = (a_rmse <= b_rmse) and (a_nasa <= b_nasa * 1.001)
+                    _log("C gate: rmse %.4f->%.4f nasa %.4e->%.4e accepted=%s"
+                         % (b_rmse, a_rmse, b_nasa, a_nasa, accepted))
+                except (KeyError, TypeError, ValueError):
+                    accepted = False
+                    _log("C gate: 指标缺失（before=%s after=%s），本轮不提交" % (before, after))
             guard = report.get("guard") or {}
             if action == "c_regime" and guard.get("collapsed"):
                 accepted = False

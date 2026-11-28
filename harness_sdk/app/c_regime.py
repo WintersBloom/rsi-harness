@@ -154,11 +154,23 @@ def _fit_epoch(model, x, y):
     model.meta["epochs"] += 1
 
 
+def _nasa(predicted, y):
+    """官方 PHM08 打分：d<0（早预测）exp(-d/13)-1，d>0（晚预测）exp(d/10)-1。
+
+    C 的评分是 NASA 主导的（正式 #1 里 C 的 RMSE 几乎等于基线，仍拿到 −0.34），
+    所以训练报告里必须带上它，否则门只能用 RMSE 判断，会收下"RMSE 好看、NASA 更差"
+    的模型（sdk23 r1：46.35 但 NASA 2.58e10，比父模型 3.04e9 差 8.5 倍）。
+    """
+    d = predicted - y
+    return float(np.where(d > 0, np.exp(d / 10.0) - 1.0, np.exp(-d / 13.0) - 1.0).sum())
+
+
 def _metrics(model, x, y):
     predicted = model.predict(x)
     error = predicted - y
     return {"mae": float(np.mean(np.abs(error))),
             "rmse": float(np.sqrt(np.mean(error ** 2))),
+            "nasa_score": _nasa(predicted, y),
             "pred_std": float(np.std(predicted))}
 
 
@@ -198,7 +210,7 @@ def train_run(profile, train_path, validation_path, output, *, resume=None, epoc
     if train["x"].shape[1] != len(train["paths"]):
         raise ValueError("feature width mismatch")
 
-    table = build_table(train["x"])
+    table = build_table(train["x"], _settings_idx(train["paths"]))
     x_train = apply_table(train["x"], table)
     x_validation = apply_table(validation["x"], table)
 
@@ -283,9 +295,12 @@ def train_run(profile, train_path, validation_path, output, *, resume=None, epoc
         "training_seconds": round(elapsed, 3),
         "learning_rate": float(model.meta["learning_rate"]),
         "batch_size": int(model.meta["batch_size"]),
-        "validation_before": {"mae": before["mae"], "rmse": before["rmse"]},
-        "validation_after": {"mae": kept["mae"], "rmse": kept["rmse"]},
-        "validation_final_epoch": {"mae": final["mae"], "rmse": final["rmse"]},
+        "validation_before": {"mae": before["mae"], "rmse": before["rmse"],
+                              "nasa_score": before["nasa_score"]},
+        "validation_after": {"mae": kept["mae"], "rmse": kept["rmse"],
+                             "nasa_score": kept["nasa_score"]},
+        "validation_final_epoch": {"mae": final["mae"], "rmse": final["rmse"],
+                                   "nasa_score": final["nasa_score"]},
         "kept_best_epoch": int(best_epoch),
         "trainer": "c_regime",
         "regime_count": int(len(table["keys"])),
