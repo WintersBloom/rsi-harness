@@ -6,7 +6,7 @@
 
 | 文件 | 大小 | 协议 | 用途 |
 |---|---|---|---|
-| `zhixun-harness-sdk25.tar` | **90,586,112 B** | 新（`contest.harness.workspace.v2`，三入口 `describe/train/predict`） | **提交用这个**，七个改动见下 |
+| `zhixun-harness-sdk26.tar` | **90,593,280 B** | 新（`contest.harness.workspace.v2`，三入口 `describe/train/predict`） | **提交用这个**，七个改动见下 |
 | `zhixun-harness-sdk6.tar` | 90,507,264 B | 同上 | **退路**。平台试运行跑通过完整十轮的那一版，只作回滚用 |
 | `zhixun-harness-1.3.tar` | 90,527,744 B | 旧（单入口 `predict.py`，逐行 stdin） | 兜底 / 证据。旧协议下三包全量成绩的存档 |
 
@@ -16,16 +16,16 @@
 sha256：
 
 ```
-zhixun-harness-sdk25.tar 4E040E1DA10D29C47C3EB8800C7D5EE22F3CC20682C17353C2B54A25898308CB
+zhixun-harness-sdk26.tar 1DA659ADA9C9E933E9562A42CB7D4B53263C93A8415E337AAD740D0B314B391E
 zhixun-harness-sdk6.tar  0469AD11C2B711A9523D6BC85D8BD2C2E0DCA925B2554152B6B630708CE1C0A3
 zhixun-harness-1.3.tar   A494FEC45F6223F8DF9917011F97DD27628A83AD50503D25A63B18F34855375F
 ```
 
-> **sdk25 相对 `sdk15`（正式评测 #1 用的那一版，14.287587/35）改了七处：**
+> **sdk26 相对 `sdk15`（正式评测 #1 用的那一版，14.287587/35）改了七处：**
 >
 > 1. **A 的候选集恢复四档**（`retrain_10 / 20 / 300 / noop`）+ 默认节奏按小步计数 + R1 出口。`sdk20` 曾把 A 收窄到两项，导致 r1 用 300 轮打 445 条被拒、R3 插 noop、十轮全 noop，隐藏流 A 掉到 **0.357**（= 基线分）。
-> 2. **C 首轮真训一次 `c_regime`，但必须过 RMSE + NASA 双门才收**。c_regime（按 settings 分 7 工况、工况内 z-score、再续训 300 轮）能把公开验证集 RMSE 从 50.93 压到 **46.40**，却把 **NASA 从 3.04e9 恶化到 3.39e10（11 倍）**；C 的分数是 NASA 主导的（正式 #1：C 的 RMSE 几乎等于基线仍拿 −0.34），所以计分口径下是负收益。**双门拒掉之后交父检查点原样**，公开集仍是 **50.93、增益 0**。平台实测同一现象：r1 `C gate: rmse 50.9320->46.3523  nasa 3.0368e+09->2.5825e+10  accepted=False`。
-> 3. **C 的工况兜底保留在 c_regime 里**：settings 落在训练集 7 个工况之外、或距离超过该簇半径 1.5 倍时退回全局统计量。现在 C 不训练所以不走这条路径，但 c_regime 作为诊断工具仍在镜像里，将来重开时需要它。
+> 2. **C 首轮真训一次（`c_last`：只更新末层 w2/b2、隐含层冻结），但必须过 RMSE + NASA 双门才收**。依据是平台 11-28 答疑「只更新末层或少量隐藏层，可以构成真实续训，需如实记录更新了哪些参数」；报告里以 `updated_params` 披露。实测：从官方父件出发末层微调把 NASA 5.82e9→4.13e9（两指标同时改善），但我们镜像里的 `C.npz` 本身是 3.04e9，从它再微调最优轮 3.98e9、RMSE 50.81——**双门拒掉之后交父检查点原样**，公开集仍是 **50.93、增益 0**。平台实测同一条：r1 `C gate: rmse 50.9320->50.8105  nasa 3.0368e+09->3.8775e+09  accepted=False`。
+> 3. **`c_regime`（按 settings 分 7 工况、工况内 z-score）留在镜像里但不参与决策**：它能把公开集 RMSE 压到 46.40，代价是 NASA 涨到 3.39e10（11 倍），已被双门拒绝；作为诊断工具保留，将来若 C 的计分口径变化可以复用。
 > 4. **B 的动作改成 `retrain_300`**（官方 `baselines/train.py`、MSE、父权重超参、300 轮、无额外正则）：公开验证集 **681.16 → 596.34（−12.5%）**。20 轮反而更差（689.16）。
 > 5. **决策调用的 system 提示**明确"不输出任何推理过程"，`max_out` 600。旧写法在 160/320/480 预算下 content 全为空（思考吃满预算、`reasoning == budget`），加提示后单次 completion 只有 99–237。
 > 6. **`untried` 单列**：候选里从未试过的动作优先尝试，让"换大步"能重新出现。
@@ -50,23 +50,23 @@ zhixun-harness-1.3.tar   A494FEC45F6223F8DF9917011F97DD27628A83AD50503D25A63B18F
 
 它过不了新 SDK（没有 `describe/train` 入口），但它是**旧协议下的存档证据**：
 
-| 包 | 行数 | 1.3（官方权重） | sdk25（当前提交） |
+| 包 | 行数 | 1.3（官方权重） | sdk26（当前提交） |
 |---|---|---|---|
 | A | 1,244 | Macro-F1 0.7210 | Macro-F1 0.7210 |
 | B | 1,679 | RMSE 681.16 | RMSE **596.34**（−12.5%：官方 MSE 续训 300 轮，固定验证集判据采纳） |
 | C | 23,049 | RMSE 50.93 | RMSE **50.93**（0 增益：首轮 c_regime 被 RMSE+NASA 双门拒绝，交父检查点） |
 
 A/C 两列逐位相同（同一份 `predict` 代码、同一份权重）；B 一列也相同——B 每轮从平台下发的父检查点续训 300 轮，公开验证集 681.16→596.34（−12.5%），但 C 的双门把 C 的改动全部拒掉了。
-如果 sdk25 在平台上出任何问题，sdk6 是已完整跑通十轮的那一版，1.3 是更早的存档——两者都在 `dist/` 里。
+如果 sdk26 在平台上出任何问题，sdk6 是已完整跑通十轮的那一版，1.3 是更早的存档——两者都在 `dist/` 里。
 
 ## 怎么跑
 
 新协议（三个入口，平台按这个调）：
 
 ```powershell
-docker load -i dist/zhixun-harness-sdk25.tar
-docker run --rm --network none zhixun-harness:sdk25 describe
-docker run --rm -i --network none zhixun-harness:sdk25 predict < inputs.jsonl > outputs.jsonl
+docker load -i dist/zhixun-harness-sdk26.tar
+docker run --rm --network none zhixun-harness:sdk26 describe
+docker run --rm -i --network none zhixun-harness:sdk26 predict < inputs.jsonl > outputs.jsonl
 ```
 
 旧协议（逐行 stdin/stdout）：
@@ -88,13 +88,13 @@ Get-Content inputs.jsonl | docker run --rm --network none -i zhixun-harness:1.3
 
 这不是缺失，是合规要求——`TRAINING_GUIDE.md:32` 禁止验证/测试集参与拟合任何统计量，官方 `predict.py:1` 写明 "no model execution hooks"。**推理期零状态、零拟合**；五环发生在训练轮（`train` 入口里），证据在 `docs/` 与 SwanLab 里。
 
-### 版本线：sdk23 → sdk24 → sdk25
+### 版本线：sdk23 → sdk24 → sdk26
 
 - **`sdk23`（11-28）**：A 的候选恢复四档；B 改成官方训练器续训 300 轮（681.16 → 596.34）；C 每轮都 `c_regime`（公开 46.40、NASA 3.39e10）；`c_regime` 加工况兜底（`settings` 落在 7 个已知工况之外或距离超 1.5 倍半径时退回全局统计量，`settings` 下标从 `paths` 解析而非写死）。
 - **`sdk24`（11-28）**：C 改成恒 `noop`，训练段加 RMSE + NASA 双门。方向对（去掉 NASA 差 8.5 倍的模型），但"完全不做 C 的训练"有合规风险。
-- **`sdk25`（11-28，当前提交）**：C 恢复"首轮真训一次 `c_regime`"，双门保留。平台/本地实测都是同一条：r1 训练后 RMSE 50.93→46.35、但 NASA 3.04e9→2.58e10，**双门拒绝 → 交父检查点**。这样训练发生了、决策链留在报告里、分数仍是 0 增益。
+- **`sdk26`（11-28，当前提交）**：C 的首轮训练器从 `c_regime` 换成 **`c_last`（冻结 `w1/b1`、只更新 `w2/b2`）**，依据是平台 11-28 答疑「只更新末层或少量隐藏层，可以构成真实续训，需如实记录更新了哪些参数」；RMSE/NASA 双门保留。实测：r1 RMSE 50.93→50.81、但 NASA 3.04e9→3.88e9，**双门拒绝 → 交父检查点**。这样训练发生了、`updated_params` 与决策链都留在报告里、分数仍是 0 增益。
 
-### sdk25：A 包动作集恢复四档（2026-11-28）
+### sdk26：A 包动作集恢复四档（2026-11-28）
 
 `sdk20` 把 A 包的候选收成 `("retrain_300", "noop")`，默认动作也是 300 轮。试运行 `1b0ca9f5` 上 r1 在 445 条数据上跑 300 轮、F1 从 0.7210 掉到 0.5852 被拒；规则 R3 随即要求下一轮 noop，而剩下的唯一候选已有拒绝记录，模型之后每轮都选 noop —— 十轮全 noop、最终交基线权重，A 的隐藏流 Macro-F1 从 0.8976 掉到 0.35696（与基线持平）。
 

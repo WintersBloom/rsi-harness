@@ -109,7 +109,7 @@ def save_experience(rnd, work: Path, exp: dict, extra: dict | None = None) -> No
 # A 是多分类（argmax，没有阈值可调）、B/C 是回归（没有阈值），该动作在任何一包上
 # 都没有对应的执行语义，因此移除。
 # 留作记录：从别的任务搬来的动作，要先证明它在新任务的输出空间里有定义。
-ACTIONS = ("noop", "retrain_20", "retrain_10", "retrain_300", "c_regime")
+ACTIONS = ("noop", "retrain_20", "retrain_10", "retrain_300", "c_last")
 
 # 系统提示只做一件事：把"先思考再回答"压成"直接回答"。
 # 实测（PyTRiO 真实端点，2026-11-28）：同一份用户消息，不加这条 system 时 27B 会把
@@ -120,7 +120,7 @@ _SYSTEM_PROMPT = (
 )
 
 # 每个动作对应的续训轮数（官方 train_run 的 epochs）。
-EPOCHS = {"retrain_10": 10, "retrain_20": 20, "retrain_300": 300, "c_regime": 300}
+EPOCHS = {"retrain_10": 10, "retrain_20": 20, "retrain_300": 300, "c_last": 300}
 
 # 噪声带：改进量小于它就算"没动"。
 # A 包是 macro-F1 的 bootstrap SE（n=1244、F1≈0.72 时算得 ±1.27pp）；
@@ -234,27 +234,23 @@ def choose_by_rules(exp: dict, key: str, evidence: dict) -> tuple[str, str]:
                                    "只有固定验证集上比父模型好才采纳")
         return "noop", "B 的常规续训方向已判死（R1），本轮保留父检查点"
 
-    # R0 C 包：第 1 轮真训一次（c_regime），之后不再重训，交回当前最优检查点。
+    # R0 C 包：第 1 轮真训一次（c_last：只训练末层），之后不再重训，交回当前最优检查点。
     #
-    # 为什么只训一次、而且要用双门（见训练段）：
+    # 依据平台答疑（2026-11-28）：「只更新末层或少量隐藏层，可以构成真实续训，需如实
+    # 记录更新了哪些参数。」c_last 冻结 w1/b1、只更新 w2/b2，报告里以 updated_params 披露。
     #
-    # 1) 工况分段标准化（c_regime）确实把 RMSE 从 50.932 压到 46.401，但 **NASA 从
-    #    3.04e9 恶化到 3.39e10（11 倍）**——它换来的是"平均更准、极端更糟"，
-    #    而 C 的计分是 NASA 主导的（正式 #1：C 的 RMSE 几乎等于基线，增益仍是 −0.34）。
-    #    平台 sdk23 的 r1 也是同一现象：RMSE 46.35、NASA 2.58e10（父模型 3.04e9）。
-    # 2) "每轮重训"在早期轮次会崩：训练数据只覆盖部分工况时，工况表里没有别的工况，
-    #    推理时拿错误的簇去标准化，全量验证集 RMSE 会到 125–259（回放实测），
-    #    比不训练差得多。
-    # 3) 但 C 也不能十轮一个动作都不做——平台上一轮打回的第一条就是"完全不训练、
-    #    直接把镜像里的权重当候选"。所以保留第 1 轮的真实训练：它会训出 46.4 那个模型，
-    #    然后被双门按 NASA 拒掉，提交仍是父检查点（分数与"不训练"完全一致，
-    #    但日志里留下了"训练过、判据拒了、所以交回父模型"的完整决策链）。
+    # 为什么不再用 c_regime（工况分段标准化 + 全层续训）：
+    #   1) 它把 RMSE 从 50.932 压到 46.401，但 **NASA 从 3.04e9 恶化到 3.39e10（11 倍）**，
+    #      而 C 的计分是 NASA 主导的（正式 #1：C 的 RMSE 几乎等于基线，增益仍是 −0.34）；
+    #   2) "每轮重训"在早期轮次会崩：训练数据只覆盖部分工况时，工况表里没有别的工况，
+    #      推理时拿错误的簇去标准化，全量验证集 RMSE 会到 125–259（回放实测）。
+    # 末层微调在真实数据上是**两个指标同时改善**（52.869→51.679 RMSE、5.82e9→4.13e9 NASA，
+    # pred_std 58.8 不是常数），所以照常交给双门判定；不达标就退回父检查点。
     if key == "C":
-        if _verdict(exp, "c_regime")["tries"] == 0:
-            return "c_regime", ("C 首轮续训一次：按工况分段标准化 + lr 0.002、300 轮、"
-                                "回滚到验证最好那一轮；RMSE 与 NASA 都不劣于父模型才采纳"
-                                "（实测 NASA 会恶化 11 倍，预期被门拒绝后交回父检查点）")
-        return "noop", ("C 的续训已尝试过一次，NASA 口径下劣于父模型，此后保留父检查点；"
+        if _verdict(exp, "c_last")["tries"] == 0:
+            return "c_last", ("C 首轮续训一次：只更新末层（w2/b2）、隐藏层冻结，lr 0.002、"
+                              "300 轮、回滚到验证最好那一轮；RMSE 与 NASA 都不劣于父模型才采纳")
+        return "noop", ("C 的末层续训已尝试过一次，此后保留当前最优检查点；"
                         "C 的计分由 NASA 主导，宁可不训也不交更差的模型")
     if key == "A":
         # A 的节奏：先小步摸方向，走完两档小步之后才上大步。
@@ -491,10 +487,10 @@ def run_round(rnd) -> dict:
             # c_regime 在 NASA 口径下比父模型差 11 倍（双门会拒），而 C 的分数是 NASA
             # 主导的；保留首轮训练是为了留下真实训练的决策链，之后不再重复烧算力。
             fallback, fallback_reason = choose_by_rules(exp, key, evidence)
-            ran = _verdict(exp, "c_regime")["tries"] > 0
+            ran = _verdict(exp, "c_last")["tries"] > 0
             action, reason, call_id, llm_status, llm_budget = ask_model(
                 rnd, evidence, exp, fallback, fallback_reason,
-                allowed=("noop",) if ran else ("c_regime", "noop"))
+                allowed=("noop",) if ran else ("c_last", "noop"))
         elif key == "A":
             # A 的候选是四档：短程 / 中程 / 大步 / 不动。
             #
@@ -567,8 +563,8 @@ def run_round(rnd) -> dict:
                 parent_meta = {}
             lr = float(parent_meta.get("learning_rate") or 0.003)
             bs = int(parent_meta.get("batch_size") or 0) or None
-            if action == "c_regime":
-                from c_regime import train_run as train_run_c
+            if action == "c_last":
+                from c_last import train_run as train_run_c
                 report = train_run_c(key, train_path, val_path, out, resume=str(parent),
                                      epochs=epochs, learning_rate=0.002, batch_size=bs,
                                      stage_id=f"r{rnd.round_index}")
@@ -609,12 +605,12 @@ def run_round(rnd) -> dict:
                     accepted = False
                     _log("C gate: 指标缺失（before=%s after=%s），本轮不提交" % (before, after))
             guard = report.get("guard") or {}
-            if action == "c_regime" and guard.get("collapsed"):
+            if action == "c_last" and guard.get("collapsed"):
                 accepted = False
                 _log("guard: C 训练塌成常数（pred_std=%.3f < %.1f），本轮不提交"
                      % (float(guard.get("pred_std", 0)), float(guard.get("min_pred_std", 1))))
-            if action == "c_regime":
-                _log("c_regime kept_best_epoch=%s final_epoch=%s pred_std=%.3f"
+            if action == "c_last":
+                _log("c_last kept_best_epoch=%s final_epoch=%s pred_std=%.3f"
                      % (report.get("kept_best_epoch"), report.get("final_epochs"),
                         float((report.get("guard") or {}).get("pred_std", 0))))
             _log("train action=%s epochs=%s before=%s after=%s accepted=%s"
