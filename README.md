@@ -10,7 +10,7 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| ① 评测镜像 | **完成** | `zhixun-harness:sdk26`（90.5 MB）。提交物是 `dist/zhixun-harness-sdk26.tar`，sha256 `1DA659ADA9C9E933E9562A42CB7D4B53263C93A8415E337AAD740D0B314B391E`。**这个 tar 已锁定**：`docker save` 每次带新时间戳、哈希必变，不要覆盖它；代码若再改，重打并同步更新这一行 |
+| ① 评测镜像 | **完成** | `zhixun-harness:sdk27`（90.5 MB）。提交物是 `dist/zhixun-harness-sdk27.tar`，sha256 `0E7B37E359B7A7A4B5D5F56ADC8A12A6EAE2E450089A7CDD4082BD3BECD61A15`。**这个 tar 已锁定**：`docker save` 每次带新时间戳、哈希必变，不要覆盖它；代码若再改，重打并同步更新这一行 |
 | ② SwanLab 记录 | **已设公开** | 12 个 run：[zhipin-engine](https://swanlab.cn/@WintersBloom/zhipin-engine)（9 个原型横评 + 3 个真实数据十轮链，每 run 237 条记录含逐点曲线）。自动化探测判定不了可见性，**提交前请用无痕窗口打开一次确认** |
 | ③ 运行说明 | **完成** | 本文 + `docs/作品文档.md`（技术报告）+ `docs/提交说明.md`（评审入口）+ `docs/README.md`（51 份文档的索引） |
 
@@ -22,7 +22,7 @@
 | B 轴承 RUL（RMSE ↓） | 681.16 | **596.34** | **−12.5%**。官方 `baselines/train.py`（MSE、父权重超参、无额外正则）从父检查点续训 **300 轮**；20 轮的六个方向全负（689/685/690/715/703/708）是轮数太少，不是方向错。MAE+L2 常数化方案被平台判为「压成常数、靠退化权重过关」，已撤回。固定验证集判据只在训练报告里比 before/after（详见 `docs/作品文档.md` 第三节） |
 | C 发动机 RUL（RMSE ↓） | 52.87 | **50.93** | 0。首轮末层微调一次（冻结 `w1/b1`、只更新 `w2/b2`，平台 11-28 明确允许）：RMSE 50.93→50.81，但 NASA 从 3.04e9 涨到 3.88e9，被 RMSE+NASA 双门拒绝 → 交父检查点 |
 
-分数由容器实测复现，不是本地算的：`docker run --network none -i zhixun-harness:sdk26 predict < inputs.jsonl`（旧协议镜像 `zhixun-harness:1.3` 同样可用，A/C 结果逐位相同）。
+分数由容器实测复现，不是本地算的：`docker run --network none -i zhixun-harness:sdk27 predict < inputs.jsonl`（旧协议镜像 `zhixun-harness:1.3` 同样可用，A/C 结果逐位相同）。
 
 ## 三、三十秒跑通
 
@@ -123,10 +123,16 @@ python .tmp\verify_packs.py --docker --official   # 官方权重，应得到 0.7
 
 十轮链、滚动验证、各探针的复现命令分别写在对应 `docs/*.md` 的开头。
 
-### sdk23 → sdk26：A 恢复四档、C 改成「末层微调一次 + 双门」（2026-11-28）
+### sdk23 → sdk24 → sdk27：A/B 不再允许「不动」、C 改成「末层微调一次 + 双门」（2026-11-28）
 
 `sdk20` 把 A 包的候选收成 `("retrain_300", "noop")`，默认动作也是 300 轮。试运行 `1b0ca9f5` 上 r1 在 445 条数据上跑 300 轮、F1 从 0.7210 掉到 0.5852 被拒；规则 R3 随即要求下一轮 noop，而剩下的唯一候选已有拒绝记录，模型之后每轮都选 noop —— 十轮全 noop、最终交基线权重，A 的隐藏流 Macro-F1 从 0.8976 掉到 0.35696（与基线持平）。
 
-`sdk26` 的修正：A 的候选恢复为 `retrain_10 / retrain_20 / retrain_300 / noop`；默认节奏改回「未试过短程→`retrain_10`，短程试过→`retrain_20`，两档都试过→`retrain_300`」；并加一条兜底：`retrain_20` 已判死且 `retrain_10` 连续被拒 ≥2 次时强制改用 `retrain_300`。统计试过几轮时不把 noop 计入，避免 R3 插入的 noop 让中步被整体跳过。
+`sdk21` 的修正：A 的候选恢复成三档训练动作；默认节奏改成「未试过短程→`retrain_10`，短程试过→`retrain_20`，两档都试过→`retrain_300`」；另加一条兜底：`retrain_20` 已判死且 `retrain_10` 连续被拒 ≥2 次时强制改用 `retrain_300`。统计试过几轮时不把 noop 计入，避免 R3 插入的 noop 让中步被整体跳过。
+
+**`sdk27` 的修正（key）**：A 与 B 的候选集里**彻底删掉 `noop`**，A 只剩 `retrain_300 / retrain_10 / retrain_20`、B 只剩 `retrain_300`。原因是 sdk26 试运行（run `76511f32`）暴露了一个更隐蔽的坑：A 前九轮把验证分从 0.6953 推到 0.9838，**第十轮选了 `noop`，而 `noop` 交的是平台给的父产物——实测等于镜像里的冻结权重**，于是隐藏流从 0.8976 掉回 0.35696。B 同样：`noop` 轮次交回 681.16，把已经训到的 557.88 丢掉。
+
+为什么 `noop` 会等于冻结权重：`_parent_checkpoint()` 在平台侧拿不到上一轮候选时回退到 `/app/checkpoints/<key>.npz`（首轮必然如此，之后也只解析到基线），所以「不动」在这套环境里不是「保留上一轮成果」，而是「把成果扔掉、交回基线」。
+
+配套第二处：`ask_model()` 的候选名单以前是 `(fallback,) + allowed`，规则层 R3 给的 `noop` 会通过 fallback 重新混进候选集（即使它已不在 `allowed` 里）。现在候选只从 `allowed` 生成，规则给的动作若不在名单里就地换成名单首项，堵住这条绕路。
 
 C 包的改动：平台 2026-11-28 答疑明确「只更新末层或少量隐藏层，可以构成真实续训，需如实记录更新了哪些参数」。于是 C 的首轮训练器从 `c_regime`（全层 + 按工况分段标准化）换成 **`c_last`：冻结 `w1/b1`、只更新 `w2/b2`**，报告里用 `updated_params` 如实披露，RMSE/NASA 双门不变。实测两支起点：从官方父件出发末层微调把 NASA 5.82e9→4.13e9（两指标同时改善）；但我们镜像里的 `C.npz` 本身已是 3.04e9，从它再微调最优轮为 3.98e9，仍被双门拒绝 → 交父检查点，公开集 **50.93、增益 0**。B 的代码与权重未改动。

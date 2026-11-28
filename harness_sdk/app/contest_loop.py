@@ -308,8 +308,15 @@ def ask_model(rnd, evidence: dict, exp: dict, fallback: str, fallback_reason: st
         把**同一份完整请求**重发，最多 3 次（间隔 2s、5s），因为原请求已被平台作废、
         重发不构成第二次决策调用。空回复仍然不重试。
     """
-    ranked = [a for a in (fallback,) + allowed if _verdict(exp, a)["status"] != "dead"]
-    ranked = list(dict.fromkeys(ranked))[:3] or ["noop"]
+    # 候选名单以 allowed 为准：规则给的动作如果不在名单里（例如 A/B 已经不许 noop，
+    # 但 R3 仍会给出 noop），就地换成名单里的第一个，避免"兜底绕过候选集"——
+    # sdk26 试运行 A 的 r10 就是这样交出了冻结权重（隐藏流 0.357）。
+    cands = [a for a in allowed if _verdict(exp, a)["status"] != "dead"]
+    if not cands:
+        cands = ["noop"]
+    if fallback not in cands:
+        fallback, fallback_reason = cands[0], "规则给的动作不在候选集里，改取候选集首项：" + cands[0]
+    ranked = list(dict.fromkeys([fallback] + cands))[:3] or ["noop"]
     # 输入侧只留 3 件事：第几轮、上轮动作与结果、候选战绩。其余字段一律不传
     # （train_rows / plateau 对选择没有增量信息，却要按每次调用重复计费）。
     payload = {
@@ -478,10 +485,14 @@ def run_round(rnd) -> dict:
             # B 只做常规续训：官方 MSE 训练器、父权重超参。模型在 {retrain_20, noop}
             # 两个候选里裁定，**每轮只发这一次调用**，不重试、不降级成
             # "回复：收到"这类只为拿 call_id 的空请求。
+            # **不留 noop**：sdk26 试运行里 B 的 r2/r3/r5/r7/r8 都是 noop，而 noop 交的是
+            # 平台给的父产物（实测等于镜像里的冻结权重 681.16），等于把上一轮训好的
+            # 596/582/557 丢掉再交一次基线。续训本身不会变差到不可接受（557.88 是最差
+            # 的一次），所以宁可持续训、也不要"不动"。
             fallback, fallback_reason = choose_by_rules(exp, key, evidence)
             action, reason, call_id, llm_status, llm_budget = ask_model(
                 rnd, evidence, exp, fallback, fallback_reason,
-                allowed=("retrain_300", "noop"))
+                allowed=("retrain_300",))
         elif key == "C":
             # C 首轮给"训练一次"的机会，之后只在"不动"里选：
             # c_regime 在 NASA 口径下比父模型差 11 倍（双门会拒），而 C 的分数是 NASA
@@ -498,12 +509,16 @@ def run_round(rnd) -> dict:
             # 0.8976，小步一次都没赢过"。但那只适用于**数据已经累积之后**的几轮：
             # sdk20 试运行（run 1b0ca9f5）在 r1 就用 300 轮打 445 条，F1 掉到 0.5852
             # 被拒，R3 随即锁进 noop，**此后十轮全 noop、提交基线权重，隐藏流 0.8976→0.357**。
-            # 正确的读法不是"大步更好"，而是"大步要等数据够了才好"——所以四档全留，
+            # 正确的读法不是"大步更好"，而是"大步要等数据够了才好"——所以三档全留，
             # 由 untried 与经验表去决定什么时候换档。
+            #
+            # **同样不留 noop**：noop 交的是平台给的父产物，实测等于镜像里的冻结权重
+            # （A 的冻结件隐藏流只有 0.357）。sdk26 试运行就是这么掉下去的——r3–r9 用
+            # 300 轮把验证分打到 0.95–0.98，r10 却选了 noop，最终提交冻结件、判 0.357。
             fallback, fallback_reason = choose_by_rules(exp, key, evidence)
             action, reason, call_id, llm_status, llm_budget = ask_model(
                 rnd, evidence, exp, fallback, fallback_reason,
-                allowed=("retrain_10", "retrain_20", "retrain_300", "noop"))
+                allowed=("retrain_300", "retrain_10", "retrain_20"))
         else:
             fallback, fallback_reason = choose_by_rules(exp, key, evidence)
             action, reason, call_id, llm_status, llm_budget = ask_model(
