@@ -1,0 +1,40 @@
+{
+ "dataset": "B",
+ "round_index": 1,
+ "action": "retrain_300",
+ "epochs": null,
+ "parent_artifact_id": null,
+ "selected_artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-B-round-01-1",
+ "change_summary": "retrain_300；接受=True；Δ=84.81539792322587；parent_found=True；trained=True；before=RMSE 681.16；after=RMSE 596.34；max_out=600；llm_status=answered；耗时 51.8s",
+ "hypothesis": "未试过优先尝试",
+ "reason": "未试过优先尝试",
+ "validation_metrics": {
+  "mae": 451.8919928944308,
+  "rmse": 596.3444346810854
+ },
+ "candidates": [
+  {
+   "artifact": {
+    "checkpoint_paths": null,
+    "code_paths": null,
+    "predict_argv": null
+   },
+   "artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-B-round-01-1",
+   "change_summary": "retrain_300；接受=True；parent_found=True；trained=True；before=RMSE 681.16；after=RMSE 596.34；max_out=600；llm_status=answered",
+   "configuration": {
+    "action": "retrain_300",
+    "dataset_key": "B",
+    "epochs": 300.0
+   },
+   "hypothesis": "未试过优先尝试",
+   "parent_artifact_id": "",
+   "seed": 1,
+   "validation_metrics": {
+    "mae": 451.8919928944308,
+    "rmse": 596.3444346810854
+   }
+  }
+ ],
+ "model_call_ids": null,
+ "kind": "official_report_round"
+}

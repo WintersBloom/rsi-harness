@@ -1,0 +1,40 @@
+{
+ "dataset": "B",
+ "round_index": 2,
+ "action": "retrain_300",
+ "epochs": null,
+ "parent_artifact_id": null,
+ "selected_artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-B-round-02-1",
+ "change_summary": "retrain_300；接受=True；Δ=84.81539792322587；parent_found=True；trained=True；before=RMSE 681.16；after=RMSE 596.34；max_out=600；llm_status=answered；耗时 52.2s",
+ "hypothesis": "候选唯一动作",
+ "reason": "候选唯一动作",
+ "validation_metrics": {
+  "mae": 451.8919928944308,
+  "rmse": 596.3444346810854
+ },
+ "candidates": [
+  {
+   "artifact": {
+    "checkpoint_paths": null,
+    "code_paths": null,
+    "predict_argv": null
+   },
+   "artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-B-round-02-1",
+   "change_summary": "retrain_300；接受=True；parent_found=True；trained=True；before=RMSE 681.16；after=RMSE 596.34；max_out=600；llm_status=answered",
+   "configuration": {
+    "action": "retrain_300",
+    "dataset_key": "B",
+    "epochs": 300.0
+   },
+   "hypothesis": "候选唯一动作",
+   "parent_artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-B-round-01-1",
+   "seed": 1,
+   "validation_metrics": {
+    "mae": 451.8919928944308,
+    "rmse": 596.3444346810854
+   }
+  }
+ ],
+ "model_call_ids": null,
+ "kind": "official_report_round"
+}

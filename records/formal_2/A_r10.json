@@ -1,0 +1,40 @@
+{
+ "dataset": "A",
+ "round_index": 10,
+ "action": "retrain_10",
+ "epochs": null,
+ "parent_artifact_id": null,
+ "selected_artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-A-round-10-1",
+ "change_summary": "retrain_10；接受=True；Δ=0.4261987192513528；parent_found=True；trained=True；before=F1 0.5465；after=F1 0.9727；max_out=600；llm_status=empty；耗时 65.8s",
+ "hypothesis": "规则给的动作不在候选集里，改取候选集首项：retrain_10（模型回复为空，1 次尝试后仍无内容，已用规则兜底）",
+ "reason": "规则给的动作不在候选集里，改取候选集首项：retrain_10（模型回复为空，1 次尝试后仍无内容，已用规则兜底）",
+ "validation_metrics": {
+  "accuracy": 0.9762273901808786,
+  "macro_f1": 0.9727074462874875
+ },
+ "candidates": [
+  {
+   "artifact": {
+    "checkpoint_paths": null,
+    "code_paths": null,
+    "predict_argv": null
+   },
+   "artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-A-round-10-1",
+   "change_summary": "retrain_10；接受=True；parent_found=True；trained=True；before=F1 0.5465；after=F1 0.9727；max_out=600；llm_status=empty",
+   "configuration": {
+    "action": "retrain_10",
+    "dataset_key": "A",
+    "epochs": 10.0
+   },
+   "hypothesis": "规则给的动作不在候选集里，改取候选集首项：retrain_10（模型回复为空，1 次尝试后仍无内容，已用规则兜底）",
+   "parent_artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-A-round-09-1",
+   "seed": 1,
+   "validation_metrics": {
+    "accuracy": 0.9762273901808786,
+    "macro_f1": 0.9727074462874875
+   }
+  }
+ ],
+ "model_call_ids": null,
+ "kind": "official_report_round"
+}

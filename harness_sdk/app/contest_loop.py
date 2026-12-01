@@ -109,7 +109,7 @@ def save_experience(rnd, work: Path, exp: dict, extra: dict | None = None) -> No
 # A 是多分类（argmax，没有阈值可调）、B/C 是回归（没有阈值），该动作在任何一包上
 # 都没有对应的执行语义，因此移除。
 # 留作记录：从别的任务搬来的动作，要先证明它在新任务的输出空间里有定义。
-ACTIONS = ("noop", "retrain_20", "retrain_10", "retrain_300", "c_last")
+ACTIONS = ("noop", "retrain_20", "retrain_10", "retrain_300", "c_regime")
 
 # 系统提示只做一件事：把"先思考再回答"压成"直接回答"。
 # 实测（PyTRiO 真实端点，2026-11-28）：同一份用户消息，不加这条 system 时 27B 会把
@@ -120,7 +120,7 @@ _SYSTEM_PROMPT = (
 )
 
 # 每个动作对应的续训轮数（官方 train_run 的 epochs）。
-EPOCHS = {"retrain_10": 10, "retrain_20": 20, "retrain_300": 300, "c_last": 300}
+EPOCHS = {"retrain_10": 10, "retrain_20": 20, "retrain_300": 300, "c_regime": 300}
 
 # 噪声带：改进量小于它就算"没动"。
 # A 包是 macro-F1 的 bootstrap SE（n=1244、F1≈0.72 时算得 ±1.27pp）；
@@ -234,24 +234,25 @@ def choose_by_rules(exp: dict, key: str, evidence: dict) -> tuple[str, str]:
                                    "只有固定验证集上比父模型好才采纳")
         return "noop", "B 的常规续训方向已判死（R1），本轮保留父检查点"
 
-    # R0 C 包：第 1 轮真训一次（c_last：只训练末层），之后不再重训，交回当前最优检查点。
+    # R0 C 包：每轮都用 c_regime（按 settings 分段标准化 + 全层续训）真训一次。
     #
-    # 依据平台答疑（2026-11-28）：「只更新末层或少量隐藏层，可以构成真实续训，需如实
-    # 记录更新了哪些参数。」c_last 冻结 w1/b1、只更新 w2/b2，报告里以 updated_params 披露。
+    # 2026-11-29 官方计分口径澄清：B、C 的标准化增益**只看 RMSE**
+    # （增益 =（基线 − 实测）÷（基线 − 参考）），NASA 不参与计分。
+    # 这条澄清推翻了我们此前"C 由 NASA 主导"的反推，也就推翻了据此否掉 c_regime 的决定：
+    #   · c_regime 在公开验证集上把 RMSE 从 50.932 压到 46.401（−8.9%），
+    #     四个子集**全部变好**（39.39/40.53/50.92/61.71 → 36.56/38.61/48.48/56.36）；
+    #   · 它唯一的问题是 NASA 从 3.04e9 恶化到 3.39e10（11 倍）——不计分，故无关。
     #
-    # 为什么不再用 c_regime（工况分段标准化 + 全层续训）：
-    #   1) 它把 RMSE 从 50.932 压到 46.401，但 **NASA 从 3.04e9 恶化到 3.39e10（11 倍）**，
-    #      而 C 的计分是 NASA 主导的（正式 #1：C 的 RMSE 几乎等于基线，增益仍是 −0.34）；
-    #   2) "每轮重训"在早期轮次会崩：训练数据只覆盖部分工况时，工况表里没有别的工况，
-    #      推理时拿错误的簇去标准化，全量验证集 RMSE 会到 125–259（回放实测）。
-    # 末层微调在真实数据上是**两个指标同时改善**（52.869→51.679 RMSE、5.82e9→4.13e9 NASA，
-    # pred_std 58.8 不是常数），所以照常交给双门判定；不达标就退回父检查点。
+    # 两个已知风险与对策：
+    #   1) 早期轮次数据只覆盖部分工况，工况表缺簇 → 回放里 RMSE 会崩到 125–259；
+    #      对策：每轮都重训（数据逐轮变全），并且门只认"比本轮父件好 0.5% 以上"，
+    #      崩掉的那轮会被门拒、交回父检查点，不会污染最终产物。
+    #   2) 候选**不再给 noop**：noop 交的是平台父产物（实测等于镜像里的冻结权重），
+    #      会把 r1 训好的模型丢掉（sdk23 的 C 就是这么丢的）。
     if key == "C":
-        if _verdict(exp, "c_last")["tries"] == 0:
-            return "c_last", ("C 首轮续训一次：只更新末层（w2/b2）、隐藏层冻结，lr 0.002、"
-                              "300 轮、回滚到验证最好那一轮；RMSE 与 NASA 都不劣于父模型才采纳")
-        return "noop", ("C 的末层续训已尝试过一次，此后保留当前最优检查点；"
-                        "C 的计分由 NASA 主导，宁可不训也不交更差的模型")
+        return "c_regime", ("C 每轮用 c_regime 续训：按 settings 把样本分成若干工况、"
+                            "工况内做 z-score，再从父检查点续训 300 轮、回滚到验证最好一轮；"
+                            "只有本轮 RMSE 比父件好 0.5% 以上才采纳，否则交父检查点")
     if key == "A":
         # A 的节奏：先小步摸方向，走完两档小步之后才上大步。
         #
@@ -498,10 +499,10 @@ def run_round(rnd) -> dict:
             # c_regime 在 NASA 口径下比父模型差 11 倍（双门会拒），而 C 的分数是 NASA
             # 主导的；保留首轮训练是为了留下真实训练的决策链，之后不再重复烧算力。
             fallback, fallback_reason = choose_by_rules(exp, key, evidence)
-            ran = _verdict(exp, "c_last")["tries"] > 0
+            ran = _verdict(exp, "c_regime")["tries"] > 0
             action, reason, call_id, llm_status, llm_budget = ask_model(
                 rnd, evidence, exp, fallback, fallback_reason,
-                allowed=("noop",) if ran else ("c_last", "noop"))
+                allowed=("c_regime",))
         elif key == "A":
             # A 的候选是四档：短程 / 中程 / 大步 / 不动。
             #
@@ -578,8 +579,8 @@ def run_round(rnd) -> dict:
                 parent_meta = {}
             lr = float(parent_meta.get("learning_rate") or 0.003)
             bs = int(parent_meta.get("batch_size") or 0) or None
-            if action == "c_last":
-                from c_last import train_run as train_run_c
+            if action == "c_regime":
+                from c_regime import train_run as train_run_c
                 report = train_run_c(key, train_path, val_path, out, resume=str(parent),
                                      epochs=epochs, learning_rate=0.002, batch_size=bs,
                                      stage_id=f"r{rnd.round_index}")
@@ -610,22 +611,25 @@ def run_round(rnd) -> dict:
             # C 还要过一道 NASA 门：C 的评分是 NASA 主导的，r1 那次 RMSE 好了 4.58
             # 但 NASA 从 3.04e9 恶化到 2.58e10（8.5 倍），只看 RMSE 会收下坏模型。
             if key == "C":
+                # 2026-11-29 官方口径澄清：B、C 的标准化增益**只看 RMSE**
+                # （增益 =（基线 − 实测）÷（基线 − 参考）），NASA 不参与计分。
+                # 所以这里只留 RMSE 门，并要求比父件好 0.5% 以上才采纳，
+                # 防止"噪声级改善"被当成提升交上去。
                 try:
                     b_rmse = float(before["rmse"]); a_rmse = float(after["rmse"])
-                    b_nasa = float(before["nasa_score"]); a_nasa = float(after["nasa_score"])
-                    accepted = (a_rmse <= b_rmse) and (a_nasa <= b_nasa * 1.001)
-                    _log("C gate: rmse %.4f->%.4f nasa %.4e->%.4e accepted=%s"
-                         % (b_rmse, a_rmse, b_nasa, a_nasa, accepted))
+                    accepted = a_rmse <= b_rmse * 0.995
+                    _log("C gate: rmse %.4f->%.4f (%.2f%%) threshold=%.4f accepted=%s"
+                         % (b_rmse, a_rmse, 100.0 * (a_rmse / b_rmse - 1.0), b_rmse * 0.995, accepted))
                 except (KeyError, TypeError, ValueError):
                     accepted = False
                     _log("C gate: 指标缺失（before=%s after=%s），本轮不提交" % (before, after))
             guard = report.get("guard") or {}
-            if action == "c_last" and guard.get("collapsed"):
+            if action == "c_regime" and guard.get("collapsed"):
                 accepted = False
                 _log("guard: C 训练塌成常数（pred_std=%.3f < %.1f），本轮不提交"
                      % (float(guard.get("pred_std", 0)), float(guard.get("min_pred_std", 1))))
-            if action == "c_last":
-                _log("c_last kept_best_epoch=%s final_epoch=%s pred_std=%.3f"
+            if action == "c_regime":
+                _log("c_regime kept_best_epoch=%s final_epoch=%s pred_std=%.3f"
                      % (report.get("kept_best_epoch"), report.get("final_epochs"),
                         float((report.get("guard") or {}).get("pred_std", 0))))
             _log("train action=%s epochs=%s before=%s after=%s accepted=%s"

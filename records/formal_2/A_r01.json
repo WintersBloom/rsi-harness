@@ -1,0 +1,40 @@
+{
+ "dataset": "A",
+ "round_index": 1,
+ "action": "retrain_10",
+ "epochs": null,
+ "parent_artifact_id": null,
+ "selected_artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-A-round-01-1",
+ "change_summary": "retrain_10；接受=False；Δ=-0.008391168058790033；parent_found=True；trained=True；before=F1 0.7210；after=F1 0.7126；max_out=600；llm_status=answered；耗时 32.9s",
+ "hypothesis": "先试小轮次（续训后未优于固定验证集上的父模型：F1 0.7210 → F1 0.7126，已回退）",
+ "reason": "先试小轮次（续训后未优于固定验证集上的父模型：F1 0.7210 → F1 0.7126，已回退）",
+ "validation_metrics": {
+  "accuracy": 0.8762057877813505,
+  "macro_f1": 0.7209865445915954
+ },
+ "candidates": [
+  {
+   "artifact": {
+    "checkpoint_paths": null,
+    "code_paths": null,
+    "predict_argv": null
+   },
+   "artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-A-round-01-1",
+   "change_summary": "retrain_10；接受=False；parent_found=True；trained=True；before=F1 0.7210；after=F1 0.7126；max_out=600；llm_status=answered",
+   "configuration": {
+    "action": "retrain_10",
+    "dataset_key": "A",
+    "epochs": 10.0
+   },
+   "hypothesis": "先试小轮次（续训后未优于固定验证集上的父模型：F1 0.7210 → F1 0.7126，已回退）",
+   "parent_artifact_id": "",
+   "seed": 1,
+   "validation_metrics": {
+    "accuracy": 0.8762057877813505,
+    "macro_f1": 0.7209865445915954
+   }
+  }
+ ],
+ "model_call_ids": null,
+ "kind": "official_report_round"
+}

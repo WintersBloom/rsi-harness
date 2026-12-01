@@ -1,0 +1,42 @@
+{
+ "dataset": "C",
+ "round_index": 9,
+ "action": "c_regime",
+ "epochs": null,
+ "parent_artifact_id": null,
+ "selected_artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-C-round-09-1",
+ "change_summary": "c_regime；接受=True；Δ=4.3821780705752005；parent_found=True；trained=True；before=RMSE 51.02；after=RMSE 46.64；max_out=600；llm_status=answered；耗时 555.0s",
+ "hypothesis": "唯一候选",
+ "reason": "唯一候选",
+ "validation_metrics": {
+  "mae": 32.841714802838915,
+  "nasa_score": 15607959592.75159,
+  "rmse": 46.6427030764912
+ },
+ "candidates": [
+  {
+   "artifact": {
+    "checkpoint_paths": null,
+    "code_paths": null,
+    "predict_argv": null
+   },
+   "artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-C-round-09-1",
+   "change_summary": "c_regime；接受=True；parent_found=True；trained=True；before=RMSE 51.02；after=RMSE 46.64；max_out=600；llm_status=answered",
+   "configuration": {
+    "action": "c_regime",
+    "dataset_key": "C",
+    "epochs": 300.0
+   },
+   "hypothesis": "唯一候选",
+   "parent_artifact_id": "model-29e7ddd143494e95dac54a8f32bdb12b-C-round-08-1",
+   "seed": 1,
+   "validation_metrics": {
+    "mae": 32.841714802838915,
+    "nasa_score": 15607959592.75159,
+    "rmse": 46.6427030764912
+   }
+  }
+ ],
+ "model_call_ids": null,
+ "kind": "official_report_round"
+}
